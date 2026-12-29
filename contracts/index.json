@@ -1,0 +1,14 @@
+{
+  "schema": "xgc.interfaces.v1",
+  "owner": "xgc-acados",
+  "provides": [
+    {
+      "id": "acados.sdk",
+      "major": 1,
+      "definition": ".xgc2/scripts/stage_sdk.sh",
+      "test": ".xgc2/scripts/test_native_targets.sh",
+      "artifact": "xgc-acados"
+    }
+  ],
+  "consumes": []
+}

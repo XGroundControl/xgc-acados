@@ -1,0 +1,38 @@
+apt:
+  depends:
+  - libc6
+  distribution: bionic,focal,jammy,noble
+  install:
+  - xgc-acados
+  packages:
+  - xgc-acados
+conflicts:
+  apt_packages:
+  - ros-noetic-xgc2-acados
+id: xgc-acados
+kind: toolchain-apt
+name: acados
+ownership:
+  paths:
+  - /opt/xgc/acados
+  - /usr/lib/cmake/xgc_acados
+  - /etc/ld.so.conf.d/xgc-acados.conf
+release:
+  apt_versions:
+    bionic: 0.6.0-3~bionic
+    focal: 0.6.0-3~focal
+    jammy: 0.6.0-3~jammy
+    noble: 0.6.0-3~noble
+  ci_workflow: ci.yml
+  workflow: release.yml
+  repository: XGroundControl/xgc-acados
+  ref: main
+schema: xgc2.product.v1
+summary: Native acados solver libraries, C/C++ headers and CMake configuration.
+usage:
+  install: |
+    sudo apt update
+    sudo apt install xgc-acados
+  notes: Use find_package(xgc_acados REQUIRED CONFIG) (target xgc_acados::acados or xgc_acados_require()) to locate the SDK.
+  smoke_test: dpkg-query -W xgc-acados
+version: 0.6.0-3
