@@ -1,0 +1,133 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: debs-${{ matrix.distro }}-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: bionic
+            arch: amd64
+            runner: ubuntu-latest
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-bionic-dev:1.0.5@sha256:f755e998a560ea0d1095f76557cd787f1b7ad706675ae9b79a597f9c7597569c
+          - distro: bionic
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-bionic-dev:1.0.5@sha256:f755e998a560ea0d1095f76557cd787f1b7ad706675ae9b79a597f9c7597569c
+          - distro: focal
+            arch: amd64
+            runner: ubuntu-latest
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-focal-dev:1.0.0@sha256:d41236a6f40b6da579558d0d28ff6065eb1b796b043b29d1baafc3f1f6ab4208
+          - distro: focal
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-focal-dev:1.0.0@sha256:d41236a6f40b6da579558d0d28ff6065eb1b796b043b29d1baafc3f1f6ab4208
+          - distro: jammy
+            arch: amd64
+            runner: ubuntu-latest
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-jammy-dev:1.0.0@sha256:e55e8ec7adf1429e8c7bff8c5ea3ed27e24870b8d72acf01bde76628547b74d6
+          - distro: jammy
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-jammy-dev:1.0.0@sha256:e55e8ec7adf1429e8c7bff8c5ea3ed27e24870b8d72acf01bde76628547b74d6
+          - distro: noble
+            arch: amd64
+            runner: ubuntu-latest
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-noble-dev:1.0.0@sha256:c6d65f38a18bf53c3c8826e3bb852775cc7e14d437ec20ec59f4064f83f49f0e
+          - distro: noble
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            image: ghcr.io/xgc-team/xgc2-images/xgc2-build-noble-dev:1.0.0@sha256:c6d65f38a18bf53c3c8826e3bb852775cc7e14d437ec20ec59f4064f83f49f0e
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Check package metadata and native SDK policy
+        run: .xgc2/scripts/check_package_compliance.sh
+
+      - name: Export pinned upstream source
+        run: python3 -B .xgc2/scripts/fetch_native.py "$RUNNER_TEMP/native" --network
+
+      - name: Build, test and install the native SDK
+        env:
+          IMAGE: ${{ matrix.image }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          PACKAGE_DISTRIBUTION: ${{ matrix.distro }}
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$TARGET_ARCH"
+          install -d "$GITHUB_WORKSPACE/debs" "$GITHUB_WORKSPACE/.ci/build-manifests"
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE:/work:ro" \
+            -v "$RUNNER_TEMP/native:/inputs:ro" \
+            -v "$GITHUB_WORKSPACE/debs:/debs" \
+            -e XGC2_ACADOS_SOURCE_CACHE=/inputs \
+            -e XGC2_ACADOS_DEB_OUTPUT_DIR=/debs \
+            -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            -e TARGET_ARCH -e PACKAGE_DISTRIBUTION -w /work \
+            --entrypoint /bin/bash "$IMAGE" -ec '
+              .xgc2/scripts/build_deb.sh
+              dpkg -i /debs/xgc-acados_*.deb
+              .xgc2/scripts/smoke_test_installed.sh
+            '
+
+      - name: Create release-train build manifest
+        run: |
+          python3 .xgc2/scripts/xgc2_artifact_manifest.py build \
+            --deb-dir debs \
+            --output-dir .ci/build-manifests \
+            --product xgc-acados \
+            --product-version "$(awk -F': *' '/^version:/ {print $2;exit}' .xgc2/product.yml)" \
+            --distribution "${{ matrix.distro }}" \
+            --architecture "${{ matrix.arch }}" \
+            --source-sha "$GITHUB_SHA" \
+            --ci-run-id "$GITHUB_RUN_ID" \
+            --ci-workflow "$GITHUB_WORKFLOW" \
+            --ci-workflow-ref "$GITHUB_WORKFLOW_REF"
+
+          python3 .xgc2/scripts/xgc2_artifact_manifest.py verify-build \
+            --artifact-dir . \
+            --deb-output-dir "$RUNNER_TEMP/verified-debs" \
+            --manifest-output-dir "$RUNNER_TEMP/verified-manifests" \
+            --product xgc-acados \
+            --product-version "$(awk -F': *' '/^version:/ {print $2; exit}' .xgc2/product.yml)" \
+            --distribution "${{ matrix.distro }}" \
+            --architecture "${{ matrix.arch }}" \
+            --source-sha "$GITHUB_SHA" \
+            --ci-run-id "$GITHUB_RUN_ID"
+
+      - name: Upload deb artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: xgc-acados-${{ matrix.distro }}-${{ matrix.arch }}
+          path: |
+            debs/*.deb
+            .ci/build-manifests/*.json
+          retention-days: 14
+          if-no-files-found: error
+          include-hidden-files: true

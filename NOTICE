@@ -1,0 +1,7 @@
+XGC acados packaging
+
+The license in LICENSE covers XGroundControl packaging scripts and documentation.
+The independent solver libraries, generated code, headers and corresponding
+source remain under their respective upstream licenses. No noncommercial
+restriction is added to them. The package supplies their actual license texts,
+the OSQP notice and the qpOASES corresponding source.
